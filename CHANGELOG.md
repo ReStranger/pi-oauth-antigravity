@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/antigravity.doctor` reports `accountFailover=` when the last request switched accounts.
 
 ### Changed
+- Claude Opus 5.5 and Sonnet 5.5 each expose a single selectable model (`claude-opus-5-5` / `claude-sonnet-5-5`) with only `low`, `medium`, and `high` thinking levels. Existing `-low`, `-medium`, and `-high` IDs remain accepted for pinned configurations.
 - Merged upstream `0.3.0`–`0.3.5`: Gemini 4 Neon (`gemini-4-neon`, the new Antigravity default), per-runtime-model 429 throttle cooldown, `fallbackReason` in request diagnostics and `/antigravity.doctor`, `const`→`enum` rewriting and repeated-`$ref` resolution in tool schemas, `onPayload`/`onResponse` provider hooks, the Pi 1.6.1 / `@earendil-works/pi-schema` migration, and the `ANTIGRAVITY_COMPACT_PROMPT` opt-in. Pi's prompt still travels as a leading user turn, so the compact composition and the agent-name scrub apply to it there while `systemInstruction` stays reserved for the genuine Antigravity prompt.
 - Kept `pi-usage-core` integration and the standalone `/antigravity.usage` command from 0.1.9 together; usage polling now covers every saved account and keeps inactive accounts' tokens fresh for failover.
 - `/antigravity.doctor` reflects the merged commands (`/antigravity.usage`, `/antigravity.models`, `/antigravity.doctor`, `/antigravity.accounts`, `/antigravity.image`) plus `usageCore=`, `upstreamCli=`, and `upstreamContract=`.
