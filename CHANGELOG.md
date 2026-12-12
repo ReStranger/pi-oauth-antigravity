@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `/antigravity.doctor` reports `accountFailover=` when the last request switched accounts.
 
 ### Changed
+- Merged upstream `0.3.0`–`0.3.5`: Gemini 4 Neon (`gemini-4-neon`, the new Antigravity default), per-runtime-model 429 throttle cooldown, `fallbackReason` in request diagnostics and `/antigravity.doctor`, `const`→`enum` rewriting and repeated-`$ref` resolution in tool schemas, `onPayload`/`onResponse` provider hooks, the Pi 1.6.1 / `@earendil-works/pi-schema` migration, and the `ANTIGRAVITY_COMPACT_PROMPT` opt-in. Pi's prompt still travels as a leading user turn, so the compact composition and the agent-name scrub apply to it there while `systemInstruction` stays reserved for the genuine Antigravity prompt.
 - Kept `pi-usage-core` integration and the standalone `/antigravity.usage` command from 0.1.9 together; usage polling now covers every saved account and keeps inactive accounts' tokens fresh for failover.
 - `/antigravity.doctor` reflects the merged commands (`/antigravity.usage`, `/antigravity.models`, `/antigravity.doctor`, `/antigravity.accounts`, `/antigravity.image`) plus `usageCore=`, `upstreamCli=`, and `upstreamContract=`.
 - Multi-account usage ids use the account email (falling back to the project id) so dashboard account switching maps back to the saved store; the legacy single-account path keeps the project id.
@@ -27,6 +28,134 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Selecting a saved account in the `/login antigravity` menu refreshes stale tokens before activating it. If the refresh token is dead, the menu starts a fresh sign-in; if the user cancels, the previous account stays active.
 - Token-schema normalization no longer turns `undefined` schema values into `null`, and cyclic schemas no longer overflow the stack.
 - The store normalizes account rows that are missing `addedAt`/`lastUsedAt` on load, instead of rendering `NaN` and breaking failover ordering.
+
+## [0.3.5] - 2026-11-26
+
+### Fixed
+
+- **Per-runtime-model throttle cooldown:** Remember transient 429 throttles per runtime model in memory (60s default, honoring server `Retry-After` up to 10 minutes) so follow-up tool-call requests in the same turn stay on the fallback runtime model instead of repeatedly retrying and backing off on the throttled primary.
+
+### Added
+
+- **Fallback observability in `/antigravity.doctor`:** Record `fallbackReason` in request diagnostics and surface `lastFallbackReason` in `/antigravity.doctor` whenever a fallback runtime model served the request.
+
+## [0.3.4] - 2026-11-26
+
+### Fixed
+
+- **Emoji & astral-plane corruption in `sanitizeText`:** Replaced only unpaired UTF-16 surrogates instead of matching all surrogate code units, so valid emoji and astral-plane characters survive outbound messages and system prompts intact.
+- **Gemini `const` schema constraints:** Rewrote string/number `const` keywords to single-value `enum`s in `parametersJsonSchema` (matching Pi 1.6.1 `google-shared.js`), since Gemini ignores `const` in `parametersJsonSchema`.
+- **Nested & repeated `$defs` `$ref` resolution:** Scoped `visited` tracking per recursion path in `dereferenceSchema` so nested or repeated `$ref`s into `$defs` resolve completely before `stripMetaSchema` strips `$defs`.
+- **Truncated tool-call `stopReason`:** Only promote `StopReason.Stop` → `StopReason.ToolUse` when tool calls are present, preserving `StopReason.Length` on `MAX_TOKENS` so Pi handles truncated arguments cleanly.
+- **Pi 1.6.1 provider lifecycle hooks:** Invoked `options.onPayload` (supporting payload replacement) and `options.onResponse` in `streamAntigravity` so `before_provider_request` and `after_provider_response` extension hooks fire on the Antigravity lane.
+
+### Changed
+
+- Migrated tool schema definitions from `Type` (`@earendil-works/pi-ai` / TypeBox) to `@earendil-works/pi-schema` (`obj`, `oneOf`, `opt`, `str`, `Static`) and bumped Pi devDependencies (`@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`) to `1.6.1`.
+
+## [0.3.3] - 2026-11-20
+
+### Changed
+
+- **`promptCache` lifetime 300 → 60 for all Gemini models, adopted from external
+  official-client telemetry — not yet verified on this OAuth lane.** INK-Q/agy-fast's
+  analysis of 5,024 turn transitions on official Antigravity sessions (prior context
+  >25k tokens) measures prompt-cache miss rates of 1.4% under 60s inter-turn gaps, 15.9%
+  at 60-180s and 61.5% at 300-600s (buckets, not a TTL — 60 is a proxy chosen to keep
+  Pi's warming ahead of decay). Pi warms at `min(0.9·ttl, ttl−10s)`, so the shorter
+  declared lifetime raises the idle warm cadence to ~50s (≈5.4× more refresh requests;
+  ~36 warm requests per 30-minute idle window, counting toward the daily request
+  quota). Lane evidence is contradictory and unresolved: one live session recorded a
+  cache hit after a multi-minute subagent detour, while this extension's probe lane has
+  never reported `cachedContentTokenCount > 0`. If the lane never serves cached tokens,
+  warms are pure quota spend.
+
+## [0.3.2] - 2026-11-20
+
+### Added
+
+- **`promptCache` declared for all Gemini models (`short: 300`).** Pi's cache warming
+  (default `cacheWarming: "idle"`) only re-sends prompts for models that declare a cache
+  lifetime, so the conversation cache now gets refreshed while the session is idle (up to
+  30 minutes) instead of expiring during subagent detours and returning as a full-cache
+  miss. Warm refreshes count toward the session's daily request quota; Pi only warms when
+  it estimates ≥ $0.05 in avoided miss cost.
+
+### Fixed
+
+- **Scrub punctuation collapse is scoped to the deleted name.** The space-before-
+  punctuation tidy pass ran globally and rewrote ` :` / ` ?` / ` .` sequences in system
+  text and tool descriptions that never contained the harness name (independent-review
+  Major finding, fixed before the first npm publish). The collapse now happens only
+  inside a match: punctuation directly after the deleted span attaches to the previous
+  word, a match at line start keeps the line indentation, and text without the harness
+  name is byte-identical (pinned by negative tests: `x ? y : z`, JSON samples).
+
+- **Agent-name scrub no longer flattens whitespace or mangles relative paths.** The
+  previous scrub collapsed runs of spaces globally (flattening markdown indentation in
+  AGENTS.md context and tool descriptions on every request, match or not) and deleted the
+  harness name inside `pi/agent` relative paths. The scrub now consumes only the spaces
+  adjacent to a match, spares `pi/…` path forms, and leaves all other whitespace and
+  indentation verbatim.
+
+## [0.3.1] - 2026-11-19
+
+### Fixed
+
+- **Gemini 4 family thought summaries** (neon/hydrogen/carbon): `getThinkingConfig` returned
+  `undefined` for the new models, so requests carried no `thinkingConfig`, the backend
+  returned no thought parts, and nothing displayed. The family now sends
+  `{includeThoughts: true, thinkingLevel: <effort>}` like Argon/3.8 Flash — verified live
+  on `gemini-4-neon` (thought parts + correct answer; simple prompts correctly produce no
+  thoughts because the model does not reason about them).
+
+## [0.3.0] - 2026-11-19
+
+### Added
+
+- **Gemini 4 Neon** (`gemini-4-neon-{low,medium,high,xhigh}`, launched 2026-11-18, the
+  Antigravity default model). `gemini-4-neon-xhigh` matches CLIProxyAPI's registry entry
+  (2026-11-19); the other wire ids follow the family pattern and are UNVERIFIED against a
+  live listing. Falls back to Hydrogen tier-for-tier. Context and cost follow the
+  registry/AI Studio figures (1M window; $3 / $15 per 1M), though Antigravity's own doc
+  says 512K.
+
+- **Agent-name scrub for harness-authored text.** Google fingerprints third-party agent
+  identity in request content and answers 429 RESOURCE_EXHAUSTED (verified 2026-11-19:
+  a minimal request whose system text contains the harness name is blocked while the
+  identical text without it passes; path/identifier forms like `/.pi/`, `pi-oauth`,
+  `pi-task` are not flagged). `buildRequest` now removes the standalone harness name from
+  system instructions and tool descriptions — never from message text, so file paths and
+  identifiers in the conversation survive. Note: on accounts whose lane enforces a small
+  input budget the full default pi system prompt can still trip Google's broader
+  fingerprint even scrubbed — use `ANTIGRAVITY_COMPACT_PROMPT` (below) in that case.
+
+- **`ANTIGRAVITY_COMPACT_PROMPT` for small-input-budget accounts.** On a g1-pro-tier
+  account served the shared consumer lane, Google enforced ~500-750 input tokens per
+  request (tightening after 429 bursts), so Pi's ~4k-token default system prompt could
+  never fit — through this extension or through a proxy. Set `ANTIGRAVITY_COMPACT_PROMPT=1`
+  to swap the preamble for a bundled ~1.9KB compact one (working style, verification
+  discipline, communication rules) and drop the `<docs>`/`<tools>`/`<rules>` sections,
+  mirroring what Pi sends for a `--system-prompt` run. `<project_context>` (AGENTS.md),
+  `<skills>`, and `<cwd>` are preserved, and skills keep working (the listing is a system
+  section; reading a skill's SKILL.md is a runtime read-tool call). The variable also
+  accepts a file path for a custom preamble.
+
+### Fixed
+
+- **A transient 429 now falls back to the next model instead of failing the turn.**
+  Previously, after the in-place retries ran out, the throttled runtime model (for example
+  `gemini-4-hydrogen-medium`, "Resource has been exhausted") ended the request even though a
+  fallback model (`gemini-4-carbon-medium`) was lined up. Plan quota ("Individual quota
+  reached") still fails fast. Worst case when every candidate is throttled is bounded but
+  slow: each candidate runs its own in-place retries before the next one is tried.
+- **Retry hints are also read from the 429 body, and exhausted-plan reasons fail fast**
+  (mirrors CLIProxyAPI's 429 handling, issue #7565). The wait now comes from the
+  `Retry-After` header, the body's `RetryInfo.retryDelay`, `ErrorInfo
+  metadata.quotaResetDelay`, or a "retry after 33s" message — whichever is present. A 429
+  whose `error.details` carries reason `QUOTA_EXHAUSTED` or
+  `INSUFFICIENT_G1_CREDITS_BALANCE` is treated as plan quota and fails fast instead of
+  burning retries.
 
 ## [0.2.0] - 2026-11-15
 
