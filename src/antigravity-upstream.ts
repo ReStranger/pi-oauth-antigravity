@@ -21,8 +21,8 @@
  */
 export const ANTIGRAVITY_UPSTREAM_RELEASE: string = "1.5.30";
 export const ANTIGRAVITY_UPSTREAM_MODEL: string = "gemini-3.1-pro-preview";
-export const ANTIGRAVITY_UPSTREAM_HUB_VERSION: string = "2.40.0";
-export const ANTIGRAVITY_UPSTREAM_HUB_CL: string = "5902526466359296";
+export const ANTIGRAVITY_UPSTREAM_HUB_VERSION: string = "2.40.1";
+export const ANTIGRAVITY_UPSTREAM_HUB_CL: string = "4785096906113024";
 
 export interface AntigravityUpstreamTool {
   description: string;
